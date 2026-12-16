@@ -13,6 +13,17 @@
 5. 如果 checkout 因未知/崩溃 run 而为脏，停止。不得 stash、discard 或覆盖无法解释的工作。
 6. 绝不能在 `source_repo_path` 中运行修改命令；使用 `git -C <repo_path>`，或把直接步骤 Worker 的工作目录明确设为专用 worktree。
 
+## 选择纳入 target 的方式
+
+纳入 target 有两种方式，默认选 merge，因为它不改写已推送历史，因此不需要 force push，MR 上已有的审批也不会被清空：
+
+| 条件 | 方式 |
+|---|---|
+| 默认（含 MR 已有任何审批时） | `git merge refs/codebase-mr-autopilot/<mr-key>/target`，普通快进推送 |
+| 仓库 `MergeMethod` 为 `rebase_merge`，且平台报告 MR 不可合并（`mergeable=false`），merge 无法消除该状态 | rebase，并按下文 lease 规则 force push；只在尚无审批时执行，已有审批则先报告并把决定交给人 |
+
+仓库的 `MergeMethod` 来自 `mr get`，不要假定。下文凡写 `rebase` 的步骤，在默认方式下读作对应的 merge 操作；两种方式的 fetch、验证、冲突判据完全相同。
+
 ## 初始 rebase 与提交门禁 rebase
 
 评论或代码修复批次开始时：
@@ -40,7 +51,8 @@ git rebase --autostash refs/codebase-mr-autopilot/<mr-key>/target
 
 - target 未变化：所需提交前 rebase 应为 no-op。只有 [execution-core.md](execution-core.md) 的 no-op 复用条件全部成立时，才复用已绑定验证；否则重新运行受影响验证。
 - target 已前进：按下面的三级判据决定是否作废评审绑定。不得一律作废。
-- 发生冲突：检查冲突。只有意图无歧义且能完整测试时才解决；否则 abort rebase、保存证据，并返回 `blocked_rebase_conflict`。
+- 发生冲突：先读两侧内容再决定，不得一看到冲突就放弃。满足全部条件时自行解决：两侧可观察行为等价（算法、返回值、错误与副作用一致，差异只在命名、注释措辞或格式），解决结果保留两侧的文档与注释信息，且本批次验证能完整覆盖该文件。典型可解的是 add/add：两边各自新增了同一个等价实现。
+  两侧行为不等价、取舍会改变本 MR 实际贡献什么、或验证覆盖不到时，才 abort、保存证据并返回 `blocked_rebase_conflict`；报告里写明两侧各自是什么、分歧点在哪，以及需要人做的决定。
 
 ### target 前进的三级判据
 
