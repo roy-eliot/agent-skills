@@ -66,7 +66,7 @@ description: 对用户明确指定的 Codebase Go MR 执行一次有界处理，
 4. 不得使用 `watch.py`、cron、后台 watcher、Monitor 或外部工作流循环。`loop` 只能使用当前 Agent 运行时的原生固定间隔循环；`once` 没有循环。
 5. 绝不能 stash、reset、clean、switch、rebase 或以其他方式修改用户主 checkout。任何 MR 修改前，必须创建并绑定专用 worktree。
 6. 轻量探针发现符合条件的评论后，由 `intake_sync` Worker 先刷新完整状态并 rebase，再用 R1 全量评审作为评论聚合窗口；不额外固定等待三分钟。
-7. 批次提交前恰好再补充扫描一次评论。cutoff 后到达的评论留给下一次 Cycle Run；单个 Cycle Run 最多处理一个评论批次和一个 CI 批次。
+7. 批次提交前恰好再补充扫描一次评论。cutoff 后到达的评论留给下一次 Cycle Run；单个 Cycle Run 最多处理一个评论批次和一个 CI 批次。两个批次可以在同一次运行里先后进行：评论批次回复完成后，若 intake 时就存在、且不是本批次新 head 引入的 CI 失败仍未处理，按 [contracts-and-state.md](references/contracts-and-state.md) 进入该 CI 批次，不得把它顺延到下一次运行。
 8. 每次提交前都要 rebase。target 前进时按三级判据处理：与本批次影响闭包空交集且无冲突则只重跑受影响验证、不消耗任何额度；实质重叠才消耗独立的重绑定配额。rebase 是可证明的 no-op 时可复用输入完全一致的验证证据。
 9. 每次评审都由全新的直接评审 Worker 调用 `review-guard`。收敛预算每批最多三次评审和两次自动修复；target 重绑定另有最多两次的独立配额，两者绝不能互相抵扣。不得使用内部降级 Reviewer。
 10. R1 是完整 MR 发现型评审；但 `source_head` 变化本身不构成重新评审的理由，按 [execution-core.md](references/execution-core.md) 的评审结论复用先判定整体复用（零评审调用）或只评审 source 追加 delta。R2 默认评审修复增量及受影响契约，命中 [comments-and-review.md](references/comments-and-review.md) 的回退条件时改为完整预期 MR 评审。R3 只做有界定向验证。

@@ -43,7 +43,7 @@ scripts/probe.py <MR_URL> --raw-dir <state-root>/runs/<run-id>/probe --last <las
 intake_sync
   ├── comments -> review_r1 -> fix_batch -> review_r2
   │                           -> optional final_fix -> optional review_r3
-  │                           -> commit_reply
+  │                           -> commit_reply -> optional ci_diagnose_fix
   ├── failed CI -> ci_diagnose_fix
   ├── merge-ready -> merge_gate
   └── idle / waiting / queued / terminal

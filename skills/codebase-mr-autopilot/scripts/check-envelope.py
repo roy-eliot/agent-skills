@@ -23,7 +23,7 @@ TRANSITIONS = {
     "review_r2": {"final_fix", "commit_reply", "terminal"},
     "final_fix": {"review_r3", "terminal"},
     "review_r3": {"commit_reply", "terminal"},
-    "commit_reply": {"review_r2", "review_r3", "waiting", "queued", "terminal"},
+    "commit_reply": {"review_r2", "review_r3", "ci_diagnose_fix", "waiting", "queued", "terminal"},
     "ci_diagnose_fix": {"review_r2", "waiting", "terminal"},
     "merge_gate": {"waiting", "queued", "terminal"},
 }

@@ -179,6 +179,24 @@ def test_check_envelope():
                               capture_output=True).returncode == 4
 
 
+def test_envelope_allows_ci_batch_after_comment_batch():
+    """评论批次回复完成后，intake 时就存在的 CI 失败仍可在同一 Cycle Run 内处理；回到 intake_sync 仍被拒。"""
+    ce = load("check-envelope")
+    with tempfile.TemporaryDirectory() as d:
+        def write(env):
+            path = os.path.join(d, "result.json")
+            json.dump(env, open(path, "w"))
+            return path
+
+        ok = _env(step_kind="commit_reply", next_step="ci_diagnose_fix",
+                  summary_zh="已提交并回复，转入既有 CI 失败诊断。",
+                  next_action_zh="正在诊断流水线失败。")
+        assert ce.check(write(ok)) == ([], []), ce.check(write(ok))
+        _, tr = ce.check(write(_env(step_kind="commit_reply", next_step="intake_sync",
+                                    summary_zh="已提交并回复。", next_action_zh="重新路由。")))
+        assert tr and "不允许的迁移" in tr[0]
+
+
 def test_probe_real_bytedcli_shape():
     """按 bytedcli 0.216 真实响应的形状（已脱敏）投影：信封 status、Status 先于 Conclusion、
     head 在 data.version、评论在 threads[].Comments[]。"""
