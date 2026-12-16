@@ -52,7 +52,7 @@ description: 对用户明确指定的 Codebase Go MR 执行一次有界处理，
 - 可创建全新直接叶子 Worker、接收紧凑结果信封并禁止嵌套委派的运行时/容器。
 - 可发现且兼容的 `review-guard` 包；持久化规范 package root 和 digest，不得降级为通用评审。
 - 专用 checkout/worktree 绑定；可以由用户明确提供、根据有效本机 owner policy 创建，或在当前 checkout 精确匹配 MR 仓库时使用默认隔离目录自动创建。
-- 当前用户明确调用本 Skill 并给出精确 MR URL，即默认授权该 MR 的创建 worktree、回复、修改仓库、commit/push、操作 CI 和 `rebase_merge`。必须持久化授权来源和精确 MR URL；可选 owner policy 仍可提供同样的持续授权或工作区配置。
+- 当前用户明确调用本 Skill 并给出精确 MR URL，即默认授权该 MR 的创建 worktree、回复、修改仓库、commit/push、操作 CI 和按该 MR 的 `MergeMethod` 入队合并。必须持久化授权来源和精确 MR URL；可选 owner policy 仍可提供同样的持续授权或工作区配置。
 
 只有 `loop` 还必须具备已验证的原生固定间隔启动/停止机制，并持久化精确 scheduler task ID。`once` 不得因为缺少 scheduler 能力而失败，也不得创建 scheduler。
 
@@ -74,7 +74,7 @@ description: 对用户明确指定的 Codebase Go MR 执行一次有界处理，
 12. 先诊断 CI，再执行操作。相同 `HEAD + check + failure fingerprint` 默认最多重试一次。
 13. 绝不能执行无保护 force push。只有 rebase 改写已授权 MR 分支时，才使用精确 `--force-with-lease=<branch>:<expected-sha>`。
 14. 审批只能观察，不能制造。绝不能 self-approve。
-15. 只允许进入 `rebase_merge` 队列。`loop` 继续监听到 MR 报告 `merged`；`once` 可以以 `queued` 结束本次运行，但不得宣称已合并。
+15. 只允许通过合并队列合并，且只用 `mr get` 给出的该 MR 的 `MergeMethod`，不得写死某一种方法。`loop` 继续监听到 MR 报告 `merged`；`once` 可以以 `queued` 结束本次运行，但不得宣称已合并。
 
 ## 运行结束与终止
 

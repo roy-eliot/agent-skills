@@ -176,7 +176,7 @@ bytedcli codebase pipeline run -R <repo> --branch <source-branch> --pipeline <na
 然后精确执行：
 
 ```text
-bytedcli codebase mr queue enqueue <MR_URL> --merge-method rebase_merge
+bytedcli codebase mr queue enqueue <MR_URL> --merge-method <MR 的 MergeMethod>
 ```
 
 入队前查询 queue entry。如果当前 MR/head 已存在 active entry，返回 `queued`，不再次入队。新入队后使用以下命令确认 queue 状态：
