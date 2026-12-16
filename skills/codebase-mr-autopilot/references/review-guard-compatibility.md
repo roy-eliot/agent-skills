@@ -7,7 +7,7 @@
 当前 Autopilot 版本只接受以下 `review-guard` package digest：
 
 ```text
-c8e01327a68a47dd58768806445ebaa503b9508722eea95aaa2f3af47703cbb7
+c9bd79965ea870551739bbffba2fda4f4b6124e1c2fc564573e95e3de564bca2
 ```
 
 所有 digest 一律用同一个脚本计算，不得手工复现算法：
