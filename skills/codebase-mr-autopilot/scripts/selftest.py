@@ -179,6 +179,58 @@ def test_check_envelope():
                               capture_output=True).returncode == 4
 
 
+def test_envelope_allows_ci_batch_after_comment_batch():
+    """评论批次回复完成后，intake 时就存在的 CI 失败仍可在同一 Cycle Run 内处理；回到 intake_sync 仍被拒。"""
+    ce = load("check-envelope")
+    with tempfile.TemporaryDirectory() as d:
+        def write(env):
+            path = os.path.join(d, "result.json")
+            json.dump(env, open(path, "w"))
+            return path
+
+        ok = _env(step_kind="commit_reply", next_step="ci_diagnose_fix",
+                  summary_zh="已提交并回复，转入既有 CI 失败诊断。",
+                  next_action_zh="正在诊断流水线失败。")
+        assert ce.check(write(ok)) == ([], []), ce.check(write(ok))
+        _, tr = ce.check(write(_env(step_kind="commit_reply", next_step="intake_sync",
+                                    summary_zh="已提交并回复。", next_action_zh="重新路由。")))
+        assert tr and "不允许的迁移" in tr[0]
+
+
+def test_probe_real_bytedcli_shape():
+    """按 bytedcli 0.216 真实响应的形状（已脱敏）投影：信封 status、Status 先于 Conclusion、
+    head 在 data.version、评论在 threads[].Comments[]。"""
+    p = load("probe")
+    user = {"Id": "1", "Username": "alice", "Email": "a@example.com"}
+    mr = {"status": "success", "data": {
+        "merge_request": {"Id": "9", "Number": 41, "Status": "open", "CreatedBy": user,
+                          "Versions": [{"Number": 1, "SourceCommitId": "old", "TargetCommitId": "t0"}]},
+        "version": {"Number": 2, "SourceCommitId": "src2", "TargetCommitId": "tgt2", "BaseCommitId": "tgt2"}}}
+
+    def status_with(conclusion, state="completed"):
+        return {"status": "success", "data": {"merge_request": {"status": "open"}, "check_runs": {"items": [
+            {"Id": "c1", "Name": "build", "Status": state, "Conclusion": conclusion, "Required": None}]}}}
+
+    def comments_with(*bodies):
+        cs = [{"Id": f"m{i}", "UpdatedAt": f"2026-12-15T08:4{i}:00Z", "CreatedBy": user, "Content": b}
+              for i, b in enumerate(bodies)]
+        return {"status": "success", "data": {"merge_request": {"Status": "open"},
+                                              "threads": [{"Id": "t1", "Status": "open", "Comments": cs}]}}
+
+    base = p.project(mr, status_with("success"), comments_with("q"))
+    assert base["mr_state"] == "open", base
+    assert (base["source_head"], base["target_head"], base["patchset"]) == ("src2", "tgt2", "2"), base
+    # 失败 check 必须按 Conclusion 识别，不能被排在前面的 Status=completed 盖掉
+    assert p.check_states(status_with("failure")) == ["failure"]
+    assert not p.near_merge("open", 0, p.check_states(status_with("failure")))
+    # 运行中 Conclusion 为空时回退到 Status，结论出来后 fingerprint 必须变化
+    assert p.check_states(status_with(None, "in_progress")) == ["in_progress"]
+    f1 = p.fingerprint(base)
+    assert p.fingerprint(p.project(mr, status_with("failure"), comments_with("q"))) != f1
+    # 同一线程里追加回复必须推进水位
+    assert p.fingerprint(p.project(mr, status_with("success"), comments_with("q", "follow-up"))) != f1
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

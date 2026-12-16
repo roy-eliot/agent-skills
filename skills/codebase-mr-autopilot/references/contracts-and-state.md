@@ -298,7 +298,7 @@ final_fix
 review_r3
   -> commit_reply | terminal
 commit_reply
-  -> review_r2 | review_r3 | waiting | queued | terminal
+  -> review_r2 | review_r3 | ci_diagnose_fix | waiting | queued | terminal
 ci_diagnose_fix
   -> review_r2 | waiting | terminal
 merge_gate
@@ -313,7 +313,8 @@ merge_gate
 - `review_r1 -> fix_batch` 是唯一出口。R1 由 `review-guard` 执行，看不到 Codebase 评论，因此无权判定评论已处理完毕；评论分类只能在 `fix_batch` 完成。R1 零问题不是跳过 `fix_batch` 的理由。
 - `fix_batch -> commit_reply` 只在本批次**零代码变更且零已接受问题**时允许（全部线程为 `false_positive`、`already_fixed`、`duplicate` 或 `needs_clarification`）。此时不得创建空 commit，直接进入回复。存在任何代码变更就必须走 `review_r2`。
 - `commit_reply -> review_r2|review_r3` 只在提交前 rebase 按 [git-ci-and-merge.md](git-ci-and-merge.md) 三级判据判定为**实质 churn**时允许。主控选择最早未使用的评审轮次，增加 `rebind_passes`，并请求对完成 rebase 后的预期 MR 做完整重新绑定评审。空交集 churn 不走这条迁移，也不增加任何计数。`rebind_budget` 耗尽时迁移到终止状态 `blocked_target_churn`。步骤绝不能自行派发该评审。
-- `commit_reply` 没有回到 `intake_sync` 的出口。批次完成即结束本次 Cycle Run（`waiting`/`queued`/`terminal`），cutoff 之后到达的评论由下一次 Cycle Run 的轻量 probe 触发。这保证单个 Cycle Run 的批次数上界为一。
+- `commit_reply` 没有回到 `intake_sync` 的出口。cutoff 之后到达的评论由下一次 Cycle Run 的轻量 probe 触发，这保证单个 Cycle Run 的评论批次上界为一。
+- `commit_reply -> ci_diagnose_fix` 只在同时满足时允许：`intake_sync` 观测到的 check 里已存在失败项、该失败不是本批次新 head 引入的（失败在批次开始前就存在），且本 Cycle Run 的 CI 批次尚未使用。用户要求处理「评论和流水线」时，已经存在的 CI 失败属于本次请求的一半；把它推到下一次运行会让 `once` 永远交付不了这一半。本批次新 head 自己触发的 check 仍要等结果，走 `waiting`。
 - `ci_diagnose_fix` 是独立批次，拥有自己的 `review_budget`/`rebind_budget`，与评论批次不共享也不抵扣。每个 Cycle Run 最多一个 CI 批次；CI 修复完成后以 `waiting` 结束，不回到 `intake_sync`。
 - `merge_gate` 门禁不满足时只能返回 `waiting`，绝不能回到 `intake_sync` 重新路由——那会与 `merge_gate` 构成紧循环。
 

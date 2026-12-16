@@ -49,15 +49,21 @@ def _norm(key):
 
 
 def pick(obj, *names, required=True, default=None):
-    """在嵌套结构中广度优先查找第一个匹配 key 的标量值。"""
-    wanted = {_norm(n) for n in names}
+    """在嵌套结构中广度优先查找标量值；同一节点内按 names 的先后取第一个非空命中。
+
+    按名称优先而不是按字段出现顺序：真实 bytedcli 响应里 Status 排在 Conclusion 前面，
+    外层信封还有 "status": "success"。
+    """
+    wanted = [_norm(n) for n in names]
     queue = [obj]
     while queue:
         node = queue.pop(0)
         if isinstance(node, dict):
-            for k, v in node.items():
-                if _norm(k) in wanted and not isinstance(v, (dict, list)):
-                    return v
+            scalars = {_norm(k): v for k, v in node.items()
+                       if v is not None and not isinstance(v, (dict, list))}
+            for n in wanted:
+                if n in scalars:
+                    return scalars[n]
             queue.extend(node.values())
         elif isinstance(node, list):
             queue.extend(node)
@@ -80,6 +86,17 @@ def records(obj):
         if isinstance(node, list) and node and all(isinstance(x, dict) for x in node):
             return node
     return []
+
+
+def find_obj(obj, *keys):
+    """返回第一个以 keys 之一为键的 dict 值，用来把查找限定在 MR、版本等子对象内；找不到返回 obj。"""
+    wanted = {_norm(k) for k in keys}
+    for node in _walk(obj):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if _norm(k) in wanted and isinstance(v, dict):
+                    return v
+    return obj
 
 
 def _walk(obj):
@@ -123,7 +140,10 @@ def project(mr, status, comments, reviewers=None, queue=None):
 
     reviewers/queue 为 None 表示本次未补调，对应 fingerprint 取 NOT_PROBED 占位。
     """
-    state = str(pick(mr, "state", "status", "mr_state")).lower()
+    # 真实响应：data.merge_request 是 MR 本体，data.version 是最新 patchset（含两端 head）。
+    mr_obj = find_obj(mr, "merge_request")
+    version = find_obj(mr, "version", "latest_version")
+    state = str(pick(mr_obj, "state", "status", "mr_state")).lower()
     if state in ("opened", "open"):
         state = "open"
     elif "merge" in state:
@@ -131,12 +151,17 @@ def project(mr, status, comments, reviewers=None, queue=None):
     else:
         state = "closed"
 
+    def last_comment(thread):
+        # 线程内追加回复只改最后一条评论；取第一条会让同线程新回复不改变水位。
+        cs = [c for c in (thread.get("Comments") or thread.get("comments") or []) if isinstance(c, dict)]
+        return cs[-1] if cs else thread
+
     threads = [
         (
             str(pick(r, "thread_id", "threadId", "id", required=True)),
-            str(pick(r, "comment_id", "commentId", "latest_comment_id", "id", required=False, default="")),
-            str(pick(r, "updated_at", "updatedAt", "update_time", required=False, default="")),
-            str(pick(r, "author", "author_name", "user", "username", required=False, default="")),
+            str(pick(last_comment(r), "comment_id", "commentId", "latest_comment_id", "id", required=False, default="")),
+            str(pick(last_comment(r), "updated_at", "updatedAt", "update_time", required=False, default="")),
+            str(pick(last_comment(r), "author", "author_name", "username", "user", required=False, default="")),
         )
         for r in records(comments)
     ]
@@ -169,9 +194,9 @@ def project(mr, status, comments, reviewers=None, queue=None):
 
     return {
         "mr_state": state,
-        "source_head": str(pick(mr, "source_head", "sourceHead", "source_sha", "head_sha", "sha")),
-        "target_head": str(pick(mr, "target_head", "targetHead", "target_sha", "base_sha")),
-        "patchset": str(pick(mr, "patchset", "patch_set", "version", "iid", required=False, default="")) or None,
+        "source_head": str(pick(version, "source_head", "sourceHead", "source_commit_id", "source_sha", "head_sha", "sha")),
+        "target_head": str(pick(version, "target_head", "targetHead", "target_commit_id", "target_sha", "base_sha")),
+        "patchset": str(pick(version, "patchset", "patch_set", "number", "version", "iid", required=False, default="")) or None,
         "reviewer_activity": {
             "open_thread_count": len(threads),
             "high_watermark": stable_hash(threads),

@@ -13,6 +13,17 @@
 5. 如果 checkout 因未知/崩溃 run 而为脏，停止。不得 stash、discard 或覆盖无法解释的工作。
 6. 绝不能在 `source_repo_path` 中运行修改命令；使用 `git -C <repo_path>`，或把直接步骤 Worker 的工作目录明确设为专用 worktree。
 
+## 选择纳入 target 的方式
+
+纳入 target 有两种方式，默认选 merge，因为它不改写已推送历史，因此不需要 force push，MR 上已有的审批也不会被清空：
+
+| 条件 | 方式 |
+|---|---|
+| 默认（含 MR 已有任何审批时） | `git merge refs/codebase-mr-autopilot/<mr-key>/target`，普通快进推送 |
+| 仓库 `MergeMethod` 为 `rebase_merge`，且平台报告 MR 不可合并（`mergeable=false`），merge 无法消除该状态 | rebase，并按下文 lease 规则 force push；只在尚无审批时执行，已有审批则先报告并把决定交给人 |
+
+仓库的 `MergeMethod` 来自 `mr get`，不要假定。下文凡写 `rebase` 的步骤，在默认方式下读作对应的 merge 操作；两种方式的 fetch、验证、冲突判据完全相同。冲突本身的处置不变：只有意图无歧义且能完整测试时才解决，否则 abort 并返回 `blocked_rebase_conflict`。
+
 ## 初始 rebase 与提交门禁 rebase
 
 评论或代码修复批次开始时：
@@ -164,7 +175,7 @@ bytedcli codebase pipeline run -R <repo> --branch <source-branch> --pipeline <na
 然后精确执行：
 
 ```text
-bytedcli codebase mr queue enqueue <MR_URL> --merge-method rebase_merge
+bytedcli codebase mr queue enqueue <MR_URL> --merge-method <MR 的 MergeMethod>
 ```
 
 入队前查询 queue entry。如果当前 MR/head 已存在 active entry，返回 `queued`，不再次入队。新入队后使用以下命令确认 queue 状态：
