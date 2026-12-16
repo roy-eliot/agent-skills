@@ -101,12 +101,7 @@ After the information structure is stable, make one explicit semantic-accent pas
 - Use `data_type: "lark_md"` for table columns that need inline code, semantic color, or emoji-rich content; plain `text` cells cannot express the same hierarchy reliably.
 - A useful default density is one icon per section and one per business category row, not one per sentence. The goal is faster recognition, not visual noise.
 
-For L3, pick the visualization by what the recipient can actually see:
-
-1. A diagram generator (Draw.io, Excalidraw, Mermaid, or similar) is available **and** the image can be turned into a Lark `img_key`: add it as an `image` section.
-2. Otherwise express the relationship inside the card — numbered markers with arrows for an ordered path, a 2–4 column branch/outcome table for a decision tree — and set `external_visual: true`. The builder rejects an L3 card with neither an image/chart section nor this flag. An in-card relationship is a complete L3, not a degraded one.
-
-Never write your own renderer, and never shell out to a local preview or screenshot tool, to satisfy L3. Do not put local paths into image-key fields, invent resource keys, or name a local artifact path in card text — the recipient cannot open it. An authorized delivery integration may upload an image and supply the key, or deliver it separately. Return extra diagram files only when the user asked for them.
+For L3, use an applicable visualization skill such as Draw.io, Excalidraw, Mermaid, or another available diagram generator. If the resulting image has a Lark `img_key`, add it as an `image` section in the card specification. If only a local image path is available, return it alongside the self-contained card JSON. An authorized delivery integration may upload it and provide the resulting Lark image key, or deliver it separately. Do not put local paths into image-key fields or invent resource keys.
 
 ## Build the card
 
@@ -213,7 +208,7 @@ Check all of the following:
 - Icons add category or hierarchy meaning; they are not repeated on every sentence.
 - A table or flow replaces repetitive prose where it improves comprehension.
 - The mobile layout does not rely on a wide table or a very long single line.
-- L3 has an uploadable diagram or an in-card equivalent, and no card text points at a local file.
+- L3 has a diagram or equivalent visualization.
 - Evidence is collapsed and the title explicitly says it can be expanded.
 - Code facts, online facts, and inference are visibly distinguished.
 - The card is self-contained and does not rely on prior progress messages.
