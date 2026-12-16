@@ -47,7 +47,7 @@ Design the card in this order:
 2. Use a short directional flow for a simple 3–7 node chain.
 3. Use a 2–4 column table for exact mappings or repeated comparisons.
 4. Put risks and uncertainty after the main result, not before it.
-5. Put code paths, symbols, log fields, configuration keys, unverified coverage, and every traceability identifier — commit SHA, MR/PR number, ADR id, ticket id, schema version — in a collapsed evidence panel with an explicit arrow. The body states what happened and what it means; a reader who wants to verify opens the panel. The one exception is an identifier the reader must act on, such as a dependency that has to ship together: name it in the body as part of the decision.
+5. Put code paths, symbols, log fields, configuration keys, and unverified coverage in a collapsed evidence panel with an explicit arrow.
 6. Delete repeated prose. Each section should add a distinct relationship or decision.
 
 ### Default information design for assessments and delivery
