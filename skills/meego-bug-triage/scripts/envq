@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# envq: run probes inside a configured environment, so sessions stop hand-writing ssh/kubectl/mysql/curl wrappers.
+# usage:
+#   envq <env> sql <db> [mysql args...]            SQL on stdin, e.g. envq qa sql hibot <<< "select ..."
+#   envq <env> api <svc> <METHOD> <path> [json]    svc: server|gateway|registry|bff. Own port-forward on a random
+#                                                  local port, X-Top headers from <env>.tenant_id / <env>.user_id
+#                                                  (USER_ID=... overrides the user); exit 22 on HTTP >= 400. Version= is added for
+#                                                  gateway/registry when the path has Action= but no Version=.
+#   envq <env> deployed [string]                   image tags with build time, hibot-engine helm history; with a string, also
+#                                                  counts it in the agent/gateway/BFF binaries (is my fix live?)
+#   envq <env> sh                                  bash script on stdin; kubectl ready, $NS set
+# Transport: <env>.ssh (control host, ControlMaster shared with other sessions) or <env>.kubeconfig (local kubectl).
+# ssh password: reuses an open master first; otherwise give it for this one call only: SSHPASS=... envq ...
+# ENVQ_PRINT=1 prints the generated script instead of running it (hand it to the user when a command is blocked).
+set -euo pipefail
+
+if [ -n "${ENVQ_ASKPASS:-}" ]; then printf '%s\n' "${SSHPASS:-}"; exit 0; fi  # invoked by ssh as SSH_ASKPASS
+
+die() { echo "envq: $*" >&2; exit 1; }
+src=$0
+while [ -L "$src" ]; do
+  dir=$(cd "$(dirname "$src")" && pwd)
+  src=$(readlink "$src")
+  case $src in /*) ;; *) src=$dir/$src ;; esac
+done
+here=$(cd "$(dirname "$src")" && pwd)
+self=$here/$(basename "$src")
+cfg() { "$here/triage-env" get "$1" 2>/dev/null || true; }
+q() { printf '%q' "$1"; }
+b64() { base64 | tr -d '\n'; }
+
+[ $# -ge 2 ] || { sed -n '2,15p' "$self" | sed 's/^# \{0,1\}//'; exit 2; }
+env=$1 cmd=$2; shift 2
+ns=$(cfg common.namespace); ns=${ns:-vke-system}
+ssh_target=$(cfg "$env.ssh")
+kubeconfig=$(cfg "$env.kubeconfig")
+[ -n "$ssh_target$kubeconfig" ] || die "no $env.ssh or $env.kubeconfig configured (triage-env list $env)"
+
+case $cmd in
+  sql)
+    [ $# -ge 1 ] || die "usage: envq <env> sql <db> [mysql args...] < query.sql"
+    pod=$(cfg common.mysql_pod)
+    args=""; for a in "$@"; do args="$args $(q "$a")"; done
+    body="printf %s $(b64) | base64 -d | kubectl -n \"\$NS\" exec -i ${pod:-mysql-primary-0} -c mysql -- \\
+  sh -c 'MYSQL_PWD=\"\$MYSQL_ROOT_PASSWORD\" exec mysql -uroot --default-character-set=utf8mb4 \"\$@\"' mysql$args"
+    ;;
+  api)
+    [ $# -ge 3 ] || die "usage: envq <env> api <server|gateway|registry|bff> <METHOD> <path> [json]"
+    svc=$1 method=$2 path=$3 data=${4:-}
+    case $svc in
+      server) key=engine_server ;; gateway) key=engine_gateway; ver=$(cfg common.api_version.task_center) ;;
+      registry) key=registry; ver=$(cfg common.api_version.registry) ;; bff) key=bff ;;
+      *) die "svc must be server|gateway|registry|bff" ;;
+    esac
+    target=$(cfg "common.svc.$key"); [ -n "$target" ] || die "common.svc.$key not configured"
+    case $path in *Action=*) case $path in *Version=*) ;; *) [ -z "${ver:-}" ] || path="$path&Version=$ver" ;; esac ;; esac
+    tenant=$(cfg "$env.tenant_id") user=${USER_ID:-$(cfg "$env.user_id")}
+    [ -n "$tenant" ] && [ -n "$user" ] || die "$env.tenant_id / $env.user_id not configured"
+    send="curl -sS -m ${CURL_TIMEOUT:-30} -D \"\$hdr\" -X $(q "$method") \"http://127.0.0.1:\$p\"$(q "$path") \\
+  -H 'Content-Type: application/json' -H 'X-Trace-Product-Code: doubaowork' \\
+  -H $(q "X-Top-Tenant-Id: $tenant") -H $(q "X-Top-User-Id: $user")"
+    [ -z "$data" ] || send="printf %s $(printf %s "$data" | b64) | base64 -d | $send --data-binary @-"
+    body="hdr=\$(mktemp); log=\$(mktemp)
+kubectl -n \"\$NS\" port-forward svc/${target%%:*} :${target##*:} >\"\$log\" 2>&1 & pf=\$!
+trap '{ kill \$pf; wait \$pf; } 2>/dev/null; rm -f \"\$hdr\" \"\$log\"' EXIT
+p=; for i in \$(seq 1 75); do
+  p=\$(sed -n 's/^Forwarding from 127.0.0.1:\([0-9]*\).*/\1/p' \"\$log\" | head -1); [ -n \"\$p\" ] && break
+  kill -0 \$pf 2>/dev/null || break; sleep 0.2
+done
+[ -n \"\$p\" ] || { echo 'envq: port-forward failed:' >&2; cat \"\$log\" >&2; exit 1; }
+$send; rc=\$?; echo; head -1 \"\$hdr\" | tr -d '\r' >&2
+code=\$(awk 'NR==1{print \$2}' \"\$hdr\"); [ \"\${code:-0}\" -lt 400 ] || rc=22; exit \$rc"
+    ;;
+  deployed)
+    want=${1:-}
+    body="kubectl -n \"\$NS\" get deploy -o custom-columns='NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image' | grep -E 'NAME|hibot-engine-(gateway|server|hibot-agent)|doubaowork-server'
+command -v helm >/dev/null && { echo; helm -n \"\$NS\" history hibot-engine --max 4 2>&1 | cut -c1-120; }"
+    if [ -n "$want" ]; then
+      body="$body
+echo; w=$(q "$want")
+for pair in hibot-engine-hibot-agent:$(cfg common.bin.agent) hibot-engine-gateway:$(cfg common.bin.gateway) doubaowork-server:$(cfg common.bin.bff); do
+  n=\$(kubectl -n \"\$NS\" exec deploy/\${pair%%:*} -- grep -a -c -- \"\$w\" \${pair#*:} 2>&1 | tail -1)
+  echo \"\${pair%%:*} \${pair#*:}: \${n:-?} match(es) of \$w\"
+done"
+    fi
+    ;;
+  sh) body=$(cat) ;;
+  *) die "unknown command '$cmd' (sql|api|deployed|sh)" ;;
+esac
+
+# The body runs inside a function so the remote bash reads the whole script before running it;
+# otherwise a command reading stdin (kubectl exec -i) would swallow the rest of the script.
+script="set -o pipefail; NS=$(q "$ns")
+__envq() {
+$body
+}
+__envq </dev/null"
+
+if [ -n "${ENVQ_PRINT:-}" ]; then printf '%s\n' "$script"; exit 0; fi
+
+# Build times: hibot tags end in a unix timestamp, BFF/web tags in yyyymmddHHMMSS.
+annotate() {
+  while IFS= read -r l; do
+    ts=$(printf '%s' "$l" | grep -oE -- '-1[0-9]{9}$' | tr -d -) || true
+    if [ -n "$ts" ]; then
+      t=$(TZ=Asia/Shanghai date -r "$ts" '+%m-%d %H:%M' 2>/dev/null || TZ=Asia/Shanghai date -d "@$ts" '+%m-%d %H:%M')
+      l="$l   (built $t CST)"
+    fi
+    printf '%s\n' "$l"
+  done
+}
+post=cat; [ "$cmd" = deployed ] && post=annotate
+
+if [ -n "$ssh_target" ]; then
+  o=(-o ControlMaster=auto -o "ControlPath=$HOME/.ssh/cm-%C" -o ControlPersist=30m -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new)
+  pre=()
+  if ssh "${o[@]}" -O check "$ssh_target" 2>/dev/null; then :
+  elif [ -n "${SSHPASS:-}" ]; then
+    if command -v sshpass >/dev/null; then pre=(sshpass -e)
+    else export SSH_ASKPASS=$self SSH_ASKPASS_REQUIRE=force DISPLAY=${DISPLAY:-:0} ENVQ_ASKPASS=1
+    fi
+  else o+=(-o BatchMode=yes)
+  fi
+  set +e
+  printf '%s\n' "$script" | ${pre[@]+"${pre[@]}"} ssh "${o[@]}" "$ssh_target" 'bash -s' | $post
+  rc=${PIPESTATUS[1]}
+  set -e
+  [ "$rc" != 255 ] || die "ssh to $ssh_target failed (exit 255). No reusable connection: ask the user for the password, then run SSHPASS='<pw>' envq ... once; later calls reuse the connection for 30 min."
+  exit "$rc"
+else
+  printf '%s\n' "$script" | KUBECONFIG=$kubeconfig bash -s | $post
+fi

@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# triage-env: view and edit the environment config (addresses, IDs, ports, repo paths) used by meego-bug-triage.
+# Effective value = personal override if present, else the shared default shipped with the skill.
+# Credentials are never stored: password/token-like keys are rejected. Works with macOS bash 3.2 and Linux.
+set -euo pipefail
+
+die() { echo "triage-env: $*" >&2; exit 1; }
+
+# Resolve symlinks so the CLI also works when linked into ~/.local/bin.
+src=$0
+while [ -L "$src" ]; do
+  dir=$(cd "$(dirname "$src")" && pwd)
+  src=$(readlink "$src")
+  case $src in /*) ;; *) src=$dir/$src ;; esac
+done
+skill_dir=$(cd "$(dirname "$src")/.." && pwd)
+SHARED=$skill_dir/references/env.defaults
+LOCAL=${XDG_CONFIG_HOME:-$HOME/.config}/meego-bug-triage/env
+
+usage() {
+  cat <<EOF
+usage: triage-env <command>
+  envs                           list configured environments (every prefix except common/local/repo)
+  list [prefix]                  show effective values, e.g. "list qa"; [local] marks personal overrides
+  get <key>                      print one value (exit 1 if unset), e.g. \$(triage-env get qa.tenant_id)
+  set [--shared] <key> <value>   personal override; --shared edits the defaults shipped with the skill
+  unset [--shared] <key>         remove a key (unsetting an override falls back to the shared default)
+  edit [--shared]                open the file in \$EDITOR
+
+keys: <env>.<name>, lowercase, e.g. qa.web_url, iam-dev.kubeconfig, repo.bff.path
+files:
+  shared    $SHARED
+  personal  $LOCAL
+Never store passwords, cookies, or AK/SK here; pass them per task through env vars.
+EOF
+}
+
+check_key() {
+  printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)+$' ||
+    die "bad key '$1': want <env>.<name>, lowercase, e.g. qa.web_url"
+  # Match whole words only (split on . _ -), so qa.bypass_url passes but qa.api_key / qa.ak.id are refused.
+  if printf '_%s_' "$1" | tr '.-' '__' |
+    grep -Eiq '_(pass|password|passwd|pwd|pw|secret|token|cookie|credentials?|ak|sk|apikey|api_key|private_key|access_key|secret_key)_'; then
+    die "refusing '$1': credentials are never stored; pass them per task through env vars"
+  fi
+}
+
+# merged list <prefix> | merged get <key>: later file (personal) wins; keeps first-seen order.
+merged() {
+  local s=$SHARED l=$LOCAL
+  [ -f "$s" ] || s=/dev/null
+  [ -f "$l" ] || l=/dev/null
+  MODE=$1 ARG=${2:-} LOCALF=$l awk '
+    { sub(/\r$/, "") }  # tolerate CRLF files from Windows editors
+    /^[ \t]*(#|$)/ { next }
+    {
+      i = index($0, "="); if (i < 2) next
+      k = substr($0, 1, i - 1); gsub(/^[ \t]+|[ \t]+$/, "", k)
+      if (!(k in val)) order[++n] = k
+      v = substr($0, i + 1)
+      if (substr(v, 1, 2) == "~/") v = ENVIRON["HOME"] substr(v, 2)  # $(triage-env get) output is not tilde-expanded
+      val[k] = v; src[k] = (FILENAME == ENVIRON["LOCALF"]) ? "local" : ""
+    }
+    END {
+      if (ENVIRON["MODE"] == "envs") {  # environments = key prefixes other than the reserved common/local/repo
+        for (j = 1; j <= n; j++) {
+          e = substr(order[j], 1, index(order[j], ".") - 1)
+          if (e == "common" || e == "local" || e == "repo" || (e in seen)) continue
+          seen[e] = 1
+          printf "%-12s %s%s\n", e, (e ".desc" in val ? val[e ".desc"] : "(no desc)"), (e ".web_url" in val ? "  " val[e ".web_url"] : "")
+        }
+        exit 0
+      }
+      if (ENVIRON["MODE"] == "get") {
+        k = ENVIRON["ARG"]; if (!(k in val) || val[k] == "") exit 1
+        print val[k]; exit 0
+      }
+      p = ENVIRON["ARG"]
+      for (j = 1; j <= n; j++) {
+        k = order[j]
+        if (p != "" && k != p && index(k, p ".") != 1) continue
+        printf "%-34s %s%s\n", k, val[k], (src[k] == "local" ? "   [local]" : "")
+      }
+    }' "$s" "$l"
+}
+
+ensure_file() {
+  mkdir -p "$(dirname "$1")"
+  [ -f "$1" ] || printf '# meego-bug-triage personal overrides (key=value); see: triage-env list\n' > "$1"
+}
+
+# write <file> <key> <value> set|unset: replaces the key in place (keeps comments and order), appends if new.
+write() {
+  local file=$1 tmp rc=0
+  ensure_file "$file"
+  tmp=$(mktemp "$file.XXXXXX")
+  K=$2 V=$3 OP=$4 awk '
+    {
+      k = ""; i = index($0, "=")
+      if (i > 1 && $0 !~ /^[ \t]*#/) { k = substr($0, 1, i - 1); gsub(/^[ \t]+|[ \t]+$/, "", k) }
+    }
+    k == ENVIRON["K"] {
+      found = 1
+      if (ENVIRON["OP"] == "set" && !done) { print ENVIRON["K"] "=" ENVIRON["V"]; done = 1 }
+      next
+    }
+    { print }
+    END {
+      if (ENVIRON["OP"] == "set" && !done) print ENVIRON["K"] "=" ENVIRON["V"]
+      if (ENVIRON["OP"] == "unset" && !found) exit 3
+    }' "$file" > "$tmp" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    rm -f "$tmp"
+    [ "$rc" -eq 3 ] && die "$2 is not in $file"
+    die "failed to write $file"
+  fi
+  cat "$tmp" > "$file"  # keep the original file mode
+  rm -f "$tmp"
+}
+
+cmd=${1:-help}
+shift || true
+# --shared may appear anywhere after the command.
+target=$LOCAL args=()
+for a in "$@"; do
+  if [ "$a" = --shared ]; then target=$SHARED; else args+=("$a"); fi
+done
+set -- ${args[@]+"${args[@]}"}
+case $cmd in set | unset | edit) ;; *) [ "$target" = "$LOCAL" ] || die "--shared only applies to set, unset, and edit" ;; esac
+
+case $cmd in
+  envs) merged envs ;;
+  list) merged list "${1:-}" ;;
+  get)
+    [ $# -eq 1 ] || die "usage: triage-env get <key>"
+    merged get "$1" || die "$1 is not set (see: triage-env list)"
+    ;;
+  set)
+    [ $# -eq 2 ] || die "usage: triage-env set [--shared] <key> <value>"
+    check_key "$1"
+    [ -n "$2" ] || die "empty value; use: triage-env unset $1"
+    case $2 in *$'\n'*) die "value must be a single line" ;; esac
+    write "$target" "$1" "$2" set
+    echo "$1=$2  ->  $target"
+    ;;
+  unset)
+    [ $# -eq 1 ] || die "usage: triage-env unset [--shared] <key>"
+    write "$target" "$1" "" unset
+    echo "removed $1 from $target"
+    ;;
+  edit)
+    ensure_file "$target"
+    exec "${EDITOR:-vi}" "$target"
+    ;;
+  help | -h | --help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

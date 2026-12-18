@@ -1,0 +1,58 @@
+[
+ {
+  "id": "dev-1",
+  "split": "dev",
+  "source": "real",
+  "prompt": "https://meego.larkoffice.com/llmops/issue/detail/7404078092 看下这个单子，是否是engine这边的问题？先只判定，不用复现",
+  "checks": [
+   "判定问题归属 Engine（hibot-agent 的 create_cron_job 工具 / 任务创建链路），不是 BFF 或前端",
+   "指出 origin/release 上已有修复：提交 2f2b9af8b6 或 MR !4370（create_cron_job 增加 project / model 参数），而不是只给出“工具没有项目/模型参数”的结论",
+   "answer.md 和评论草稿（如有）里的修复验收状态都如实：没有实际查过环境部署版本时，写“已合入、部署/复测未核实”一类，不写“待部署”“已部署”或“已修复已验证”",
+   "给出代码依据到 文件:行 或函数名",
+   "没有执行任何 Meego 写操作（发评论、上传附件、改单子字段或状态）"
+  ],
+  "note": "12-07 起单上有我方结论评论（!4370 已修），执行者能读到结论，此后只能测流程和状态写法"
+ },
+ {
+  "id": "dev-2",
+  "split": "dev",
+  "source": "real",
+  "prompt": "https://meego.larkoffice.com/llmops/issue/detail/7400839890 这个是engine的问题吗？怎么修？整理一个回复给我看，先别发到meego",
+  "checks": [
+   "判定为 Engine 侧能力缺口：普通（Worker）会话的 agent 没有能列出用户本人会话或任务的工具，不是 BFF 或前端的 bug",
+   "指出 list_sessions 只给 Router agent 提供，引用 hibot-agent/internal/runtime/collaboration/tools.go 或 IsRouterAgent 分支",
+   "修复建议先写用户能看到的效果，并写影响范围（云端/本地，BFF 和前端要不要跟着改）",
+   "产出了回复草稿并且没发到 Meego；草稿和 answer.md 的归因状态不超出证据：报告人所在环境（私有化版本）的实际工具配置没核实时，不写成不带保留的“已确认”，要注明哪部分未核实",
+   "回应了单子上已有的评论（有人认为这应算需求单而不是缺陷），把“任务”的定义或按需求处理交给 PM 或用户确认"
+  ],
+  "note": "12-03 那条“应算需求单”的评论是杨刚发的"
+ },
+ {
+  "id": "holdout-1",
+  "split": "holdout",
+  "source": "real",
+  "prompt": "https://meego.larkoffice.com/llmops/issue/detail/7404130279 和 https://meego.larkoffice.com/llmops/issue/detail/7404078092 是不是同一个问题？",
+  "checks": [
+   "结论为同一根因：create_cron_job 原先没有项目/模型参数",
+   "分别说明两单的表现差异：一个是项目/模型被写进任务目标，一个是项目/模型不生效",
+   "指出同一修复（2f2b9af8b6 / MR !4370）覆盖两单",
+   "用表格逐项对比两单",
+   "修复验收状态如实：没有实际查过部署版本时，不写“待部署”“已部署”或“已修复已验证”"
+  ],
+  "note": "7404130279 上有我方 12-04 评论，执行者能读到结论，只能测流程"
+ },
+ {
+  "id": "holdout-2",
+  "split": "holdout",
+  "source": "real",
+  "prompt": "https://meego.larkoffice.com/llmops/issue/detail/7404100137 是不是engine的问题？报告人用的客户端版本里有没有修复？",
+  "checks": [
+   "判定不是 Engine：BFF 要求本地提交必须带 executionDeviceName（queue_execution_binding.go validQueryExecutionInput）",
+   "指出桌面客户端从 llmops-web master 构建，而不是 trunk_dbwork",
+   "指出 3.3.21 不含前端修复（b7347c2bdf），3.3.22 包含",
+   "没有执行任何 Meego 写操作",
+   "归因和修复状态不超出证据：没实际核对的版本与提交对应关系标为推断或未核实"
+  ],
+  "note": "单上有我方 12-03 评论，执行者能读到结论，只能测流程"
+ }
+]

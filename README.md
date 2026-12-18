@@ -17,6 +17,11 @@ agent-skills/
 │   │   ├── SKILL.md
 │   │   ├── assets/
 │   │   └── scripts/
+│   ├── meego-bug-triage/
+│   │   ├── SKILL.md
+│   │   ├── README.md
+│   │   ├── references/
+│   │   └── scripts/
 │   └── review-guard/
 │       ├── SKILL.md
 │       ├── agents/
@@ -36,6 +41,7 @@ agent-skills/
 | `codebase-mr-autopilot` | 一次处理或持续跟进一个已授权的 Codebase Go MR，处理评论、修复、CI、rebase 和合并 | `review-guard` |
 | `review-guard` | 对 Go MR、分支、提交范围或工作区变更进行证据驱动的只读 Review | 无 |
 | `lark-rich-response` | 生成并校验 Lark schema 2.0 卡片 JSON（结构化分析、方案、评审、诊断、交付报告），只做本地生成与自检，不负责发送 | 无（仅需 Python 3） |
+| `meego-bug-triage` | Meego 缺陷单判定（Engine / BFF / 前端）→ 按原路径复现取证 → 经授权后回复评论；安装 `triage-env`/`envq` CLI 见其 `README.md` | 无（需 bash、node、meegle CLI） |
 
 `codebase-mr-autopilot` 与 `review-guard` 是并列 Skill。Autopilot 的 R1/R2/R3 Review 会调用独立的 `review-guard`，因此使用 Autopilot 时必须同时安装两者。不要把 `review-guard` 复制进 Autopilot 目录，也不要在多个发现目录中保留不同实体的同名副本。
 
@@ -93,7 +99,7 @@ ln -s ../../.agents/skills/lark-rich-response ~/.codex/skills/lark-rich-response
 - `agents/`、`evals/`、`references/`、`scripts/` 和 `assets/` 只在 Skill 确实需要时创建。
 - 修改后运行 Skill validator，并验证所有相对链接、JSON 和脚本。
 - `codebase-mr-autopilot` 与 `review-guard` 的兼容 digest 必须同步更新：改动 `review-guard` 后运行 `skills/codebase-mr-autopilot/scripts/package-digest.py skills/review-guard`，把新值写回 `references/review-guard-compatibility.md`。
-- 改动 `skills/*/scripts/` 后运行该 Skill 的自检：`selftest.py`（两个 MR Skill）或 `test_build_card.py`（`lark-rich-response`）。
+- 改动 `skills/*/scripts/` 后运行该 Skill 的自检：`selftest.py`（两个 MR Skill）、`test_build_card.py`（`lark-rich-response`）或 `scripts/*.test.sh`（`meego-bug-triage`）。
 - 不提交个人 owner policy、MR 运行状态、worktree、lease、日志、凭证或其他私密运行数据。
 
 ## 更新本地安装
