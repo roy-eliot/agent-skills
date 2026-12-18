@@ -8,13 +8,8 @@ description: Meego（飞书项目，默认 llmops 空间）缺陷单的判定 �
 `$SKILL_DIR` 指本文件所在的目录。
 - **脚本调用**：下文的 `triage-env`、`envq`、`cdp.mjs`、`img.sh` 都在 `$SKILL_DIR/scripts/` 下，都能直接执行。一律写**绝对路径**，例如 `<$SKILL_DIR 的绝对路径>/scripts/cdp.mjs pages`。不要依赖 PATH；shell 变量也不跨命令保留。
   - **不要把“命令 + 参数”存进一个变量再用 `$C` 执行**，比如 `C="node …/cdp.mjs"`、`K="kubectl --kubeconfig …"`。zsh 不拆分变量，会报 `no such file or directory`。kubeconfig 用 `export KUBECONFIG=…`。
-- **进环境查数据**：`envq <env> sql|api|deployed|sh`，见第 4 节。不要再手写 ssh + kubectl + mysql 的包装脚本。
-- **环境配置**：地址、ID、端口、仓库都在配置里，用 `triage-env` 读取：
-  - `envs`：列出已配置的环境；
-  - `list [<env>|common|local|repo]`：看某个前缀下的值；
-  - `get <key>`：取单个值。
-  本机覆盖过的值会标 `[local]`。团队默认值在 `$SKILL_DIR/references/env.defaults`，本机覆盖在 `~/.config/meego-bug-triage/env`；`triage-env` 用不了时直接读这两个文件。
-- **用法说明和部署的坑**：见 `$SKILL_DIR/references/environments.md`（**按需读取**：仅在需要进环境查库、调接口、复现或核对部署时再读；纯代码判定无需预读）。文中的 `qa.web_url` 等都是配置 key。
+- **进环境查数据**：`envq <env> sql|api|deployed|sh`（见第 4 节），不要手写 ssh/kubectl/mysql 包装脚本。
+- **环境配置**：地址、ID、端口、仓库用 `triage-env` 读取：`envs`（列环境）、`list [<env>|common|local|repo]`、`get <key>`（本机覆盖标 `[local]`；`triage-env` 不可用时直接读 `$SKILL_DIR/references/env.defaults` 和 `~/.config/meego-bug-triage/env`）。
 - **输出语言**：所有面向用户的分析、结论、修复建议、交付摘要与评论草稿统一使用**简体中文**（即使读取的代码、日志或 CLI 输出为英文）；文件路径、代码符号、命令、接口名、JSON key 与日志原文保留原值，不要翻译。
 - **meegle CLI**：细节以 `meegle` skill 为准。没装那个 skill 时，用 `meegle <cmd> --help` 或 `meegle inspect <cmd>` 查。
   命令卡住不返回时，可能在等交互输入（比如升级确认）。这时加上 `</dev/null` 重跑，并提醒用户升级 meegle。
@@ -46,7 +41,7 @@ description: Meego（飞书项目，默认 llmops 空间）缺陷单的判定 �
 **以下对外动作必须由用户明确要求**：发或改 Meego 评论、上传附件、@ 人、改代码提 MR、部署。没有授权时，先给用户看草稿。
 - 发评论的授权也覆盖之后**更新同一条评论**，用来补上 MR 链接、ADR 编号这类评论里已经承诺的内容（`--action update`）。
 - 新的复测结果、改变了的结论，要发新评论，需要再次授权。
-- 交付时问下一步，选项里要有「发评论并修复」。三个会话里用户都是两件一起要。
+- 交付时问下一步，用单一扁平编号列表（不嵌套多套 1/2/3），选项里包含「发评论并修复」。
 
 | 用户说法 | 效果 |
 |---|---|
@@ -146,9 +141,7 @@ file $W/*        # 扩展名不可信，.png 常常其实是 GIF 录屏；没有
    - 「不复现，只判定」。
    - 需要新环境时，让用户从工具自带的“其他”输入框填，并在问题里写好填写模板：`web_url=… ; ssh=user@host 或 kubeconfig=路径 ; 密码（只在本轮使用，不保存）`。
 3. 用户给了新环境时，取一个前缀，用 `triage-env set <env>.<key> <value>` 把不涉密的值存下来：`desc`、`web_url`、`ssh` 或 `kubeconfig`。默认只存本机；团队都要用时加 `--shared`。
-4. 用 `triage-env list <env>` 读出该环境的所有值。若该环境只配了 `web_url` 而无 `<env>.ssh` / `<env>.kubeconfig`（半配置环境），`envq` 无法接入集群——需要查库或复现时向用户索要接入信息；拿不到时只做代码层归因，并在状态中标明该环境未核实。缺 `tenant_id`、`user_id` 这类 ID 时，有集群访问权限就**自己查**（`envq <env> sql iam`，查 `user` 表），查到后 `set` 进配置；实在查不到再问用户。
-
-**密码**：ssh 控制机、网页登录所需密码只在本轮使用，不存进任何地方；ssh 优先复用已有连接，失败再向用户要（见下文「凭据」）。
+4. 用 `triage-env list <env>` 读出该环境的所有值。若该环境只配了 `web_url` 而无 `<env>.ssh` / `<env>.kubeconfig`（半配置环境），`envq` 无法接入集群——不要预读 `references/environments.md`，需要查库或复现时向用户索要接入信息；拿不到时只做代码层归因，并在状态中标明该环境未核实。缺 `tenant_id`、`user_id` 这类 ID 时，有集群访问权限就**自己查**（`envq <env> sql iam`，查 `user` 表），查到后 `set` 进配置；实在查不到再问用户。
 
 **提前选环境**：光读代码定位不了问题时，不用等判定完，提前做这一步。
 
@@ -159,7 +152,7 @@ file $W/*        # 扩展名不可信，.png 常常其实是 GIF 录屏；没有
 **按单子写的原路径复现。** 单子写的是定时任务触发，就等定时任务到点触发，不能用对话代替。
 测试任务的名称和提示词要像测试数据，比如 `[复现-$ID] …`。
 
-**探测方式**：选最窄的那种，只有必要时才动 UI。各环境的具体值用 `triage-env list <env>` 查，请求头写法见 `references/environments.md`。
+**探测方式**：选最窄的那种，只有必要时才动 UI。确认该环境已配 `ssh` 或 `kubeconfig` 并准备进环境、查库或核对部署时，再读 `$SKILL_DIR/references/environments.md`（请求头、常用 SQL、部署坑都在里面；文中 `qa.web_url` 等均为 `triage-env` key）。
 
 | 想证明 | 手段 |
 |---|---|
@@ -197,7 +190,6 @@ file $W/*        # 扩展名不可信，.png 常常其实是 GIF 录屏；没有
 
 - **截图文件**：命名为 `$W/<ID>-<序号>-<场景>.png`，例如 `7403693132-1-trigger.png`。截完自己看一遍，确认拍到了想要的状态。
 - **脱敏**：贴出去之前检查截图和 `net.log`，里面不能有 token、cookie、带签名的 URL。
-- **交付**：截图交付与 IM 发图规则见第 1 节。
 
 ### 复查已修复的单子
 
@@ -229,12 +221,12 @@ file $W/*        # 扩展名不可信，.png 常常其实是 GIF 录屏；没有
 按顺序写，没有内容的段可以省略。尖括号里的内容按证据填写，**不要预设结论**：
 
 ```markdown
-@负责人<!-- mention:{...} --> **排查结论：<问题在哪一层；属于 Engine 时写“Engine 问题，修复见 <MR>”>**
+@负责人<!-- mention:{...} --> **排查结论**：<问题在哪一层；属于 Engine 时写“Engine 问题，修复见 <MR>”>
 
 **状态**：复现 <…>；归因 <…>；修复验收 <…>
 
 **原因**
-- 按数据流写，每条都引用到 `仓库 仓内相对路径:行` 或函数名并标明分支（草稿里不要省略目录路径）
+- 按数据流写，每条都引用到 `仓库 仓内相对路径:行` 或函数名并标明分支（草稿与正文都不省略目录路径和分支）
 
 **<环境> 复现**（账号、时间含 UTC+8 时区、版本或镜像 tag、测试任务或会话 ID）
 1. 步骤 → 现象
@@ -243,7 +235,7 @@ file $W/*        # 扩展名不可信，.png 常常其实是 GIF 录屏；没有
 <截图：每张图前用一句话说明看点，并注明来源：原单附件 / 本轮复现>
 
 **修复建议（<负责方>）**
-草稿与正文同标准，须按下面「修复建议」写清用户可见效果与影响范围，不要压缩成一句概要
+草稿与正文同标准，逐项保留用户可见效果与影响范围（四类入口、单/批量、BFF/前端），不压缩成一句概要
 
 **另外**：顺带发现的、归属不同的问题，单独说明
 ```
@@ -286,9 +278,9 @@ meegle comment list --project-key $P --work-item-id $ID --auto-paginate
   - 先查：`meegle user search --user-keys <邮箱或user_key> --project-key $P --format json`（**没有 `--emails` 参数**，邮箱也传 `--user-keys`），得到 `lark_user_id`、`user_key`、`name_en` 和 `email`。
   - 评论和草稿里写 `@名字<!-- mention:{"id":"lark_user_id_<lark_user_id>","cn_name":"名字","en_name":"<name_en>","email":"<email>","blockType":"AT_USER_BLOCK"} -->`，注释前面不能有空格（不要只写纯文本 `@名字`）。
   - 通知参数用 `user_key`。
-- **Markdown 坑**：
-  - `**标签：**内容` 不会加粗，因为收尾的 `**` 前面是标点、后面紧跟文字。要写成 `**标签**：内容`。
-  - 加粗里不要放行内代码，比如 `` **…`session/updated`…** `` 会渲染错乱。
+- **Markdown 坑**（正文和草稿均适用）：
+  - `**标签：**内容` 不会加粗（收尾 `**` 前是标点、后紧跟文字），写成 `**标签**：内容`。
+  - 加粗里不要放行内代码（如 `` **…`session/updated`…** ``），会渲染错乱。
 - **措辞**：只写事实和证据。推断标明“推断，未验证”。不评价别人的代码。
 
 ## 6. 收尾
@@ -296,13 +288,10 @@ meegle comment list --project-key $P --work-item-id $ID --auto-paginate
 > 🔴 STOP · CHECKPOINT：修改代码、新建分支、提 MR 或删除测试数据均须用户明确授权；多方案未选定时先问选哪个，不要默认按推荐方案动手。
 
 - **属于 Engine，用户要求修复时**：
-  1. 有多个方案、用户只说“修”没选时，先问选哪个。不要默认按推荐方案做。
-  2. 从 `release` 新开分支。
-  3. 按仓库 AGENTS.md 的 MR 流程（`hibot-merge-request`、`hibot-code-review`）提 MR。
-  4. MR 建好后，更新之前发的评论，补上 MR 链接（发评论的授权已经覆盖这一步）。
-  5. 合入并部署后，按第 4 节复查。经用户同意后，发一条新评论写修复版本和复测结果。
-
-  用户没要求修复时，只交付修复建议，不改代码。
+  1. 从 `release` 新开分支。
+  2. 按仓库 AGENTS.md 的 MR 流程（`hibot-merge-request`、`hibot-code-review`）提 MR。
+  3. MR 建好后，更新之前发的评论，补上 MR 链接（发评论的授权已经覆盖这一步）。
+  4. 合入并部署后，按第 4 节复查。经用户同意后，发一条新评论写修复版本和复测结果。
 - **不属于 Engine**：在结论里写清负责方。获得评论授权后，评论里 @ 对方。单子怎么流转、指派给谁，由用户决定。
 - **兑现承诺**：结束前检查评论里写过的“MR 提交后补充”“部署后复测”这类承诺，做了的补上，没做的列进待办。
 - **记录**：所在工具有持久记忆时，记一条：单号、归属结论、复现用的测试数据、`$W` 的路径、后续待办。没有持久记忆时，在最后的回复里给出这份摘要。
